@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>تحميل برنامج كيميا</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --accent: #22c55e;
+    --accent-hover: #16a34a;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --border: #334155;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(160deg, #0f172a, #1e293b);
+    font-family: "Tahoma", "Segoe UI", system-ui, sans-serif;
+    color: var(--text);
+    padding: 24px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 40px 32px;
+    max-width: 460px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(0,0,0,.35);
+  }
+  .logo {
+    width: 72px;
+    height: 72px;
+    margin: 0 auto 20px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, var(--accent), #0ea5e9);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+    font-weight: bold;
+  }
+  h1 {
+    font-size: 24px;
+    margin: 0 0 8px;
+  }
+  p.desc {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.8;
+    margin: 0 0 28px;
+  }
+  .download-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--accent);
+    color: #06210f;
+    font-weight: bold;
+    font-size: 16px;
+    text-decoration: none;
+    padding: 14px 28px;
+    border-radius: 10px;
+    transition: background .15s ease, transform .15s ease;
+  }
+  .download-btn:hover {
+    background: var(--accent-hover);
+    transform: translateY(-1px);
+  }
+  .meta {
+    margin-top: 24px;
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    justify-content: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  footer {
+    margin-top: 28px;
+    font-size: 11px;
+    color: var(--muted);
+    opacity: .6;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">K</div>
+    <h1>برنامج كيميا</h1>
+    <p class="desc">
+      اضغط على الزر أدناه لتحميل أحدث نسخة من برنامج كيميا.<br>
+      هذه الصفحة محمية بيوزر نيم وباسورد.
+    </p>
+    <a class="download-btn" href="https://pub-46c1f9743ff14c109c4acbb7fad022df.r2.dev/Setup%20Kimia%20Full%20v26.07.29.0642.exe" download>
+      ⬇ تحميل البرنامج
+    </a>
+    <div class="meta">
+      <span>آخر إصدار</span>
+    </div>
+    <footer>kimi.nese-sys.cloud</footer>
+  </div>
+</body>
+</html>
