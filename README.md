@@ -10,25 +10,29 @@
 bash /root/kimia-download-page/publish-release.sh /path/to/installer.exe
 ```
 
-تحديد الزر المستهدف تلقائي حسب اسم الملف:
-- امتداد `.apk` → زر تطبيق قارئ RFID
-- الاسم يحتوي كلمة "Lite" (بدون حساسية لحالة الأحرف) → زر النسخة الخفيفة
-- أي اسم ثاني → زر النسخة الكاملة
+تحديد النوع تلقائي حسب اسم الملف:
+- امتداد `.apk` → تطبيق قارئ RFID
+- الاسم يحتوي كلمة "Lite" (بدون حساسية لحالة الأحرف) → النسخة الخفيفة
+- أي اسم ثاني → النسخة الكاملة
 
-**الاسم يحتوي رقم النسخة** (مثلاً `Setup Kimia Full v26.07.29.0642.exe`) — هذا مقصود، كل نسخة جديدة تحمل اسمها الخاص.
+**الاسم يحتوي رقم النسخة** بصيغة `vYY.MM.DD.HHMM` (مثلاً `Setup Kimia Full v26.07.29.0642.exe`) — يُستخرج منه رقم الإصدار والتاريخ تلقائيًا ويُعرض بالصفحة. ملفات بدون هذه الصيغة (مثل `.apk`) تاخذ تاريخ اليوم فقط.
 
-السكربت يسوي 3 أشياء تلقائيًا:
+**النسخ القديمة لا تُحذف أبداً.** كل رفعة جديدة تُضاف كأحدث نسخة (وسم "الأحدث")، والنسخ الأقدم تظل معروضة وقابلة للتحميل بكامل تفاصيلها (رقم الإصدار، التاريخ، الحجم) — مصدر الحقيقة الوحيد هو `versions.json`، ولا يُحذف منه شي إلا يدويًا عمداً.
+
+السكربت يسوي تلقائيًا:
 1. يرفع الملف لـ R2 bucket (`kimiaservice`)
-2. يحدّث الـ object key بمسار `proxy_pass` المطابق داخل `/etc/nginx/sites-available/kimi`
-3. يعمل `nginx -t` ثم `systemctl restart nginx`
+2. يضيف سطر جديد بـ `versions.json` (بالأعلى = الأحدث)
+3. يشغّل `generate_downloads.py` اللي يعيد توليد `/etc/nginx/snippets/kimi_downloads.conf` (location منفصل لكل نسخة تاريخية على `/dl/<slug>`) وقائمة النسخ داخل `app.html` بالكامل من `versions.json`
+4. يعمل `nginx -t` ثم `systemctl restart nginx`
+5. ينشر `app.html` المحدّث على `/var/www/kimi/app.html`
 
-ما يحتاج تعديل أي HTML — أزرار التحميل بصفحة `app.html` ثابتة (`/download/full` و `/download/lite`).
+ما تحتاج تلمس أي HTML أو nginx يدويًا أبداً — كل شي يتولّد من `versions.json`. لو احتجت تعدّل تفصيلة يدويًا (مثلاً تصحيح تاريخ غلط)، عدّل `versions.json` مباشرة ثم شغّل `python3 /root/kimia-download-page/generate_downloads.py` يدويًا وبعدها `nginx -t && systemctl restart nginx` ونسخ `app.html` لـ `/var/www/kimi/`.
 
 ## البنية الأمنية الحالية (2026-08-15)
 
 - **الـ R2 bucket خاص تمامًا** — الوصول العام عبر `r2.dev` subdomain **مُعطّل عمدًا**. لا يوجد أي رابط تحميل مباشر يعمل بدون تسجيل دخول.
 - كل تحميل يمر عبر nginx على `kimi.nese-sys.cloud`، اللي يتحقق من كوكي جلسة (`kimia_session`) قبل ما يعمل proxy للملف من R2 عبر Cloudflare API (نفس التوكن، `/etc/nginx/snippets/kimi_r2_token.conf`، صلاحية 600 root فقط).
-- تسجيل الدخول: صفحة `index.html` (لوحة مخصصة، يوزر/باسورد من `/etc/nginx/.htpasswd_kimi`) → عند النجاح تحصل كوكي جلسة (`HttpOnly`, `Secure`, `SameSite=Strict`, صالحة أسبوع) → تفتح `/app.html` وأزرار `/download/full`، `/download/lite`، `/download/rfid` (تطبيق قارئ RFID، APK).
+- تسجيل الدخول: صفحة `index.html` (لوحة مخصصة، يوزر/باسورد من `/etc/nginx/.htpasswd_kimi`) → عند النجاح تحصل كوكي جلسة (`HttpOnly`, `Secure`, `SameSite=Strict`, صالحة أسبوع) → تفتح `/app.html` وقائمة كل النسخ (كل واحدة برابط `/dl/<slug>` خاص بها).
 - Rate limiting مفعّل على `/api/login` (5 محاولات/دقيقة لكل IP) لمنع تخمين كلمة المرور.
 
 ## الطريقة القديمة (متروكة، غير مستخدمة حالياً)

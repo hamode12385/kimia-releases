@@ -5,14 +5,18 @@ TOKEN_FILE="/root/.config/cloudflare/api_token"
 ACCOUNT_ID="d36c84e5c0fa2e1089d3c7bc20a5fa2f"
 BUCKET="kimiaservice"
 NGINX_VHOST="/etc/nginx/sites-available/kimi"
+VERSIONS_JSON="/root/kimia-download-page/versions.json"
 APP_HTML="/root/kimia-download-page/app.html"
 DEPLOY_PATH="/var/www/kimi/app.html"
+GENERATOR="/root/kimia-download-page/generate_downloads.py"
 
 if [ $# -lt 1 ]; then
   echo "Usage: $0 <path-to-installer-file>"
   echo "  .apk filename -> RFID reader app download"
   echo "  filename containing 'Lite' (case-insensitive) -> Lite download"
   echo "  anything else -> Full download"
+  echo ""
+  echo "Old versions are never removed — this just adds a new one at the top."
   exit 1
 fi
 
@@ -27,20 +31,14 @@ TOKEN=$(cat "$TOKEN_FILE")
 ENCODED_KEY=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$FILENAME")
 
 if echo "$FILENAME" | grep -qi "\.apk$"; then
-  VARIANT="RFID"
-  LOCATION_BLOCK="location = /download/rfid"
+  VARIANT="rfid"
   CONTENT_TYPE="application/vnd.android.package-archive"
-  TITLE_ANCHOR="تطبيق قارئ RFID (APK)"
 elif echo "$FILENAME" | grep -qi "lite"; then
-  VARIANT="Lite"
-  LOCATION_BLOCK="location = /download/lite"
+  VARIANT="lite"
   CONTENT_TYPE="application/x-msdownload"
-  TITLE_ANCHOR="النسخة الخفيفة (Lite)"
 else
-  VARIANT="Full"
-  LOCATION_BLOCK="location = /download/full"
+  VARIANT="full"
   CONTENT_TYPE="application/x-msdownload"
-  TITLE_ANCHOR="النسخة الكاملة (Full)"
 fi
 
 echo "Uploading '$FILENAME' to R2 bucket '$BUCKET' ($VARIANT)..."
@@ -61,38 +59,43 @@ fi
 rm -f "$RESP_FILE"
 echo "Upload succeeded."
 
-# Rewrite only the proxy_pass line inside the matching location block:
-# find the block by its "location = /download/(full|lite)" header, then
-# replace the object key (the path segment after .../objects/) on the
-# proxy_pass line that follows it, within that block only.
-python3 - "$NGINX_VHOST" "$LOCATION_BLOCK" "$ENCODED_KEY" <<'PYEOF'
-import re, sys
+SIZE=$(stat -c%s "$FILE_PATH")
 
-vhost_path, location_header, encoded_key = sys.argv[1], sys.argv[2], sys.argv[3]
+# Prepend a new entry to versions.json for this variant (index 0 = latest).
+python3 - "$VERSIONS_JSON" "$VARIANT" "$FILENAME" "$SIZE" "$CONTENT_TYPE" <<'PYEOF'
+import json, re, sys, datetime
 
-with open(vhost_path) as f:
-    content = f.read()
+versions_path, variant, filename, size, content_type = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
 
-block_start = content.find(location_header)
-if block_start == -1:
-    sys.exit(f"Could not find '{location_header}' block in {vhost_path}")
-block_end = content.find("\n    }", block_start)
-if block_end == -1:
-    sys.exit(f"Could not find end of '{location_header}' block in {vhost_path}")
+with open(versions_path) as f:
+    versions = json.load(f)
 
-block = content[block_start:block_end]
-new_block, count = re.subn(
-    r"(proxy_pass https://api\.cloudflare\.com/client/v4/accounts/[^/]+/r2/buckets/[^/]+/objects/)[^;]+;",
-    lambda m: m.group(1) + encoded_key + ";",
-    block,
-)
-if count != 1:
-    sys.exit(f"Expected exactly one proxy_pass line in '{location_header}' block, found {count}")
+m = re.search(r"v(\d{2})\.(\d{2})\.(\d{2})\.(\d{4})", filename)
+if m:
+    yy, mm, dd, hhmm = m.groups()
+    version = f"{yy}.{mm}.{dd}.{hhmm}"
+    date_str = f"20{yy}-{mm}-{dd}"
+else:
+    version = None
+    date_str = datetime.date.today().isoformat()
 
-content = content[:block_start] + new_block + content[block_end:]
-with open(vhost_path, "w") as f:
-    f.write(content)
+entry = {
+    "filename": filename,
+    "version": version,
+    "date": date_str,
+    "size": size,
+    "content_type": content_type,
+}
+
+versions.setdefault(variant, []).insert(0, entry)
+
+with open(versions_path, "w") as f:
+    json.dump(versions, f, ensure_ascii=False, indent=2)
+    f.write("\n")
 PYEOF
+
+echo "Regenerating nginx locations and app.html version list..."
+python3 "$GENERATOR"
 
 echo "Testing nginx config..."
 nginx -t
@@ -100,47 +103,7 @@ nginx -t
 echo "Restarting nginx..."
 systemctl restart nginx
 
-# Update the version/date line under the matching item's title in app.html.
-# Version is parsed from a vYY.MM.DD.HHMM pattern in the filename (this
-# project's build-timestamp convention); files without it (e.g. .apk) just
-# get today's date as the "added" date.
-python3 - "$APP_HTML" "$TITLE_ANCHOR" "$FILENAME" <<'PYEOF'
-import re, sys, datetime
-
-app_html_path, title_anchor, filename = sys.argv[1], sys.argv[2], sys.argv[3]
-
-m = re.search(r"v(\d{2})\.(\d{2})\.(\d{2})\.(\d{4})", filename)
-if m:
-    yy, mm, dd, hhmm = m.groups()
-    version = f"{yy}.{mm}.{dd}.{hhmm}"
-    date_str = f"20{yy}-{mm}-{dd}"
-    meta_text = f"الإصدار {version} · أُضيف {date_str}"
-else:
-    date_str = datetime.date.today().isoformat()
-    meta_text = f"أُضيف {date_str}"
-
-with open(app_html_path) as f:
-    content = f.read()
-
-title_pos = content.find(title_anchor)
-if title_pos == -1:
-    sys.exit(f"Could not find item titled '{title_anchor}' in {app_html_path}")
-
-new_content, count = re.subn(
-    r'(<div class="download-item-meta">)[^<]*(</div>)',
-    lambda mo: mo.group(1) + meta_text + mo.group(2),
-    content[title_pos:],
-    count=1,
-)
-if count != 1:
-    sys.exit(f"Could not find a download-item-meta div after '{title_anchor}'")
-
-content = content[:title_pos] + new_content
-with open(app_html_path, "w") as f:
-    f.write(content)
-PYEOF
-
 cp "$APP_HTML" "$DEPLOY_PATH"
 chown www-data:www-data "$DEPLOY_PATH"
 
-echo "$VARIANT release updated: '$FILENAME' is now live at /download/$(echo "$VARIANT" | tr 'A-Z' 'a-z'), version/date label refreshed."
+echo "'$FILENAME' ($VARIANT) is now live and marked as the latest — all older versions remain downloadable."
