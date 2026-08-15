@@ -5,6 +5,8 @@ TOKEN_FILE="/root/.config/cloudflare/api_token"
 ACCOUNT_ID="d36c84e5c0fa2e1089d3c7bc20a5fa2f"
 BUCKET="kimiaservice"
 NGINX_VHOST="/etc/nginx/sites-available/kimi"
+APP_HTML="/root/kimia-download-page/app.html"
+DEPLOY_PATH="/var/www/kimi/app.html"
 
 if [ $# -lt 1 ]; then
   echo "Usage: $0 <path-to-installer-file>"
@@ -28,14 +30,17 @@ if echo "$FILENAME" | grep -qi "\.apk$"; then
   VARIANT="RFID"
   LOCATION_BLOCK="location = /download/rfid"
   CONTENT_TYPE="application/vnd.android.package-archive"
+  TITLE_ANCHOR="تطبيق قارئ RFID (APK)"
 elif echo "$FILENAME" | grep -qi "lite"; then
   VARIANT="Lite"
   LOCATION_BLOCK="location = /download/lite"
   CONTENT_TYPE="application/x-msdownload"
+  TITLE_ANCHOR="النسخة الخفيفة (Lite)"
 else
   VARIANT="Full"
   LOCATION_BLOCK="location = /download/full"
   CONTENT_TYPE="application/x-msdownload"
+  TITLE_ANCHOR="النسخة الكاملة (Full)"
 fi
 
 echo "Uploading '$FILENAME' to R2 bucket '$BUCKET' ($VARIANT)..."
@@ -95,4 +100,47 @@ nginx -t
 echo "Restarting nginx..."
 systemctl restart nginx
 
-echo "$VARIANT release updated: '$FILENAME' is now live at /download/$(echo "$VARIANT" | tr 'A-Z' 'a-z')."
+# Update the version/date line under the matching item's title in app.html.
+# Version is parsed from a vYY.MM.DD.HHMM pattern in the filename (this
+# project's build-timestamp convention); files without it (e.g. .apk) just
+# get today's date as the "added" date.
+python3 - "$APP_HTML" "$TITLE_ANCHOR" "$FILENAME" <<'PYEOF'
+import re, sys, datetime
+
+app_html_path, title_anchor, filename = sys.argv[1], sys.argv[2], sys.argv[3]
+
+m = re.search(r"v(\d{2})\.(\d{2})\.(\d{2})\.(\d{4})", filename)
+if m:
+    yy, mm, dd, hhmm = m.groups()
+    version = f"{yy}.{mm}.{dd}.{hhmm}"
+    date_str = f"20{yy}-{mm}-{dd}"
+    meta_text = f"الإصدار {version} · أُضيف {date_str}"
+else:
+    date_str = datetime.date.today().isoformat()
+    meta_text = f"أُضيف {date_str}"
+
+with open(app_html_path) as f:
+    content = f.read()
+
+title_pos = content.find(title_anchor)
+if title_pos == -1:
+    sys.exit(f"Could not find item titled '{title_anchor}' in {app_html_path}")
+
+new_content, count = re.subn(
+    r'(<div class="download-item-meta">)[^<]*(</div>)',
+    lambda mo: mo.group(1) + meta_text + mo.group(2),
+    content[title_pos:],
+    count=1,
+)
+if count != 1:
+    sys.exit(f"Could not find a download-item-meta div after '{title_anchor}'")
+
+content = content[:title_pos] + new_content
+with open(app_html_path, "w") as f:
+    f.write(content)
+PYEOF
+
+cp "$APP_HTML" "$DEPLOY_PATH"
+chown www-data:www-data "$DEPLOY_PATH"
+
+echo "$VARIANT release updated: '$FILENAME' is now live at /download/$(echo "$VARIANT" | tr 'A-Z' 'a-z'), version/date label refreshed."
