@@ -10,7 +10,12 @@
 bash /root/kimia-download-page/publish-release.sh /path/to/installer.exe
 ```
 
-الاسم لازم يحتوي كلمة "Lite" (بدون حساسية لحالة الأحرف) عشان يتحدّث زر Lite، وأي اسم ثاني يحدّث زر Full. **الاسم يحتوي رقم النسخة** (مثلاً `Setup Kimia Full v26.07.29.0642.exe`) — هذا مقصود، كل نسخة جديدة تحمل اسمها الخاص.
+تحديد الزر المستهدف تلقائي حسب اسم الملف:
+- امتداد `.apk` → زر تطبيق قارئ RFID
+- الاسم يحتوي كلمة "Lite" (بدون حساسية لحالة الأحرف) → زر النسخة الخفيفة
+- أي اسم ثاني → زر النسخة الكاملة
+
+**الاسم يحتوي رقم النسخة** (مثلاً `Setup Kimia Full v26.07.29.0642.exe`) — هذا مقصود، كل نسخة جديدة تحمل اسمها الخاص.
 
 السكربت يسوي 3 أشياء تلقائيًا:
 1. يرفع الملف لـ R2 bucket (`kimiaservice`)
@@ -23,7 +28,7 @@ bash /root/kimia-download-page/publish-release.sh /path/to/installer.exe
 
 - **الـ R2 bucket خاص تمامًا** — الوصول العام عبر `r2.dev` subdomain **مُعطّل عمدًا**. لا يوجد أي رابط تحميل مباشر يعمل بدون تسجيل دخول.
 - كل تحميل يمر عبر nginx على `kimi.nese-sys.cloud`، اللي يتحقق من كوكي جلسة (`kimia_session`) قبل ما يعمل proxy للملف من R2 عبر Cloudflare API (نفس التوكن، `/etc/nginx/snippets/kimi_r2_token.conf`، صلاحية 600 root فقط).
-- تسجيل الدخول: صفحة `index.html` (لوحة مخصصة، يوزر/باسورد من `/etc/nginx/.htpasswd_kimi`) → عند النجاح تحصل كوكي جلسة (`HttpOnly`, `Secure`, `SameSite=Strict`, صالحة أسبوع) → تفتح `/app.html` وزرّي `/download/full` و`/download/lite`.
+- تسجيل الدخول: صفحة `index.html` (لوحة مخصصة، يوزر/باسورد من `/etc/nginx/.htpasswd_kimi`) → عند النجاح تحصل كوكي جلسة (`HttpOnly`, `Secure`, `SameSite=Strict`, صالحة أسبوع) → تفتح `/app.html` وأزرار `/download/full`، `/download/lite`، `/download/rfid` (تطبيق قارئ RFID، APK).
 - Rate limiting مفعّل على `/api/login` (5 محاولات/دقيقة لكل IP) لمنع تخمين كلمة المرور.
 
 ## الطريقة القديمة (متروكة، غير مستخدمة حالياً)
